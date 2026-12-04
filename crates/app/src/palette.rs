@@ -623,7 +623,7 @@ pub static CLASSIC: Theme = Theme {
 /// (written out above), then the ones shipped as theme files (`assets/themes/`, in the format
 /// users write, so they double as examples). Native follows the system and is made when chosen
 /// (`crate::native`).
-pub fn builtins() -> [&'static Theme; 9] {
+pub fn builtins() -> [&'static Theme; 10] {
     static HIGH_CONTRAST: std::sync::LazyLock<Theme> = std::sync::LazyLock::new(|| {
         crate::themefile::builtin(
             "high-contrast",
@@ -652,6 +652,9 @@ pub fn builtins() -> [&'static Theme; 9] {
     static EMERALD: std::sync::LazyLock<Theme> = std::sync::LazyLock::new(|| {
         crate::themefile::builtin("emerald", include_str!("../assets/themes/emerald.toml"))
     });
+    static MISTER: std::sync::LazyLock<Theme> = std::sync::LazyLock::new(|| {
+        crate::themefile::builtin("mister", include_str!("../assets/themes/mister.toml"))
+    });
     [
         &CLASSIC,
         &HIGH_CONTRAST,
@@ -662,6 +665,7 @@ pub fn builtins() -> [&'static Theme; 9] {
         &AERO,
         &AQUA,
         &EMERALD,
+        &MISTER,
     ]
 }
 
@@ -958,6 +962,26 @@ mod tests {
             assert!(contrast(p.chip_text, p.chip_web) >= 4.5);
             assert!(contrast(p.chip_text, p.chip_torrent) >= 4.5);
             assert!(contrast(p.text, p.window) >= 4.5);
+        }
+        // Mister: the flat slate dark look. The seeds set the three states (blue active, amber
+        // paused, green complete); the roles check their text contrast on the dark canvas.
+        let mister = builtins()[9];
+        assert_eq!(mister.id, "mister");
+        assert_eq!(mister.name, "Mister");
+        assert_eq!(mister.metrics.control_radius, 8.0);
+        assert_eq!(mister.metrics.list_row, 30.0);
+        assert_eq!(mister.dark.window, Color32::from_rgb(0x0f, 0x14, 0x1b));
+        assert_eq!(mister.dark.accent, Color32::from_rgb(0x3b, 0x82, 0xf6));
+        assert_eq!(mister.dark.warning, Color32::from_rgb(0xfb, 0xbf, 0x24));
+        assert_eq!(mister.dark.meter_fill, Color32::from_rgb(0x34, 0xd3, 0x99));
+        assert_eq!(mister.dark.progress_bar, Color32::from_rgb(0x3b, 0x82, 0xf6));
+        assert_eq!(mister.light.window, Color32::from_rgb(0xf5, 0xf7, 0xfa));
+        for p in [&mister.light, &mister.dark] {
+            assert!(contrast(p.text, p.window) >= 4.5);
+            assert!(contrast(p.accent, p.window) >= 3.0);
+            assert!(contrast(p.button_accent_text, p.button_accent) >= 4.5);
+            assert!(contrast(p.chip_text, p.chip_web) >= 4.5);
+            assert!(contrast(p.chip_text, p.chip_torrent) >= 4.5);
         }
     }
 

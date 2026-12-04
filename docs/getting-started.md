@@ -238,6 +238,9 @@ MDM follows your system: when Windows (or your desktop's light/dark preference o
 - **Emerald**: a white canvas with one near-black ink and a ladder of
   neutral greys for structure, emerald fills that always carry near-black text rather than white,
   6-point corners on every control, and Metro's one-colour icons.
+- **Mister**: a flat slate dark look — a near-black canvas, light grey text, one electric blue for
+  active downloads and progress, amber for paused, emerald only for a finished one, 8-point
+  corners, 1px hairlines, and Lucide's line icons.
 
 ![View → Theme open: Classic, Native, High contrast, Metro, Adwaita, Breeze, Luna, Aero, Aqua and Emerald, and Open themes folder](images/help/view-theme.webp)
 *View → Theme switches at once, keeping the layout.*

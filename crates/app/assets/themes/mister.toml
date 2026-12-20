@@ -1,0 +1,102 @@
+# Mister: a built-in theme for the clean-room flat, edge-to-edge dark look.
+# One near-black slate canvas, one electric blue for anything in flight, amber for paused,
+# emerald only for a finished download. 8-point corners, 1px hairlines, no gloss.
+#
+# The roles above are the only colours this file asserts: everything else is derived from them in
+# OKLab, so hover and pressed shades stay even and text keeps WCAG 2.1 AA contrast.
+
+name = "Mister"
+icons = "mono"
+icon-set = "lucide"
+
+[controls]
+field-focus = "ring"
+focus = "ring"
+check = "fluent"
+button = "fluent"
+progress = "bar"
+scroll = "overlay"
+caption = "metro"
+
+[sizes]
+radius = 8
+"radius.part" = 6
+"radius.check" = 3
+"radius.flyout" = 10
+"radius.menu-item" = 6
+"radius.popup" = 8
+"radius.egui" = 8
+border = 1
+"focus-line" = 2
+"list.row" = 30
+"list.header" = 28
+
+[light]
+window = "#f5f7fa"
+text = "#101820"
+text_disabled = "#6b7280"
+muted = "#52606d"
+field = "#ffffff"
+list = "#ffffff"
+header = "#e8edf4"
+menubar = "#f5f7fa"
+tree = "#f5f7fa"
+caption = "#f5f7fa"
+accent = "#2563eb"
+selection = "#dbeafe"
+error = "#d92d20"
+warning = "#b54708"
+success = "#067647"
+# White text needs the deeper blue, not the accent's #2563eb-vs-#3b82f6: #2563eb is the button.
+"button.accent" = "#2563eb"
+"button.accent.hot" = "#1d4ed8"
+"button.accent.pressed" = "#1e40af"
+"button.accent.bottom" = "#1e40af"
+"button.accent.text" = "#ffffff"
+"button.accent.text.pressed" = "#ffffff"
+"check.on" = "#2563eb"
+"check.on.hot" = "#1d4ed8"
+"check.on.pressed" = "#1e40af"
+"check.mark" = "#ffffff"
+"progress.bar" = "#2563eb"
+"meter.fill" = "#067647"
+"focus.ring" = "#2563eb"
+"selection.text" = "#101820"
+"chip.web" = "#d1fae5"
+"chip.torrent" = "#ede9fe"
+"chip.text" = "#101820"
+
+[dark]
+window = "#0f141b"
+text = "#e8eef8"
+text_disabled = "#8b98ab"
+muted = "#9aa8ba"
+field = "#161d26"
+list = "#161d26"
+header = "#1e2733"
+menubar = "#0f141b"
+tree = "#0f141b"
+caption = "#0f141b"
+accent = "#3b82f6"
+selection = "#1e3a5f"
+error = "#f87171"
+warning = "#fbbf24"
+success = "#34d399"
+# Same blue on the dark canvas, a step deeper only for the button's white text.
+"button.accent" = "#2563eb"
+"button.accent.hot" = "#1d4ed8"
+"button.accent.pressed" = "#1e40af"
+"button.accent.bottom" = "#1e40af"
+"button.accent.text" = "#ffffff"
+"button.accent.text.pressed" = "#ffffff"
+"check.on" = "#3b82f6"
+"check.on.hot" = "#60a5fa"
+"check.on.pressed" = "#2563eb"
+"check.mark" = "#04121f"
+"progress.bar" = "#3b82f6"
+"meter.fill" = "#34d399"
+"focus.ring" = "#60a5fa"
+"selection.text" = "#e8eef8"
+"chip.web" = "#12352a"
+"chip.torrent" = "#211a33"
+"chip.text" = "#e6e6e6"

@@ -16,6 +16,7 @@ pub enum Icon {
     DeleteCompleted,
     Options,
     Scheduler,
+    SpeedLimit,
     StartQueue,
     StopQueue,
     /// Download complete's drag handle: drag the file out (IDM's hand-and-arrows grip). Windows
@@ -81,6 +82,10 @@ impl Icon {
             Icon::Scheduler => concat!(
                 r#"<circle cx="12" cy="13" r="8"/><path d="M5 3 2 6"/><path d="m22 6-3-3"/>"#,
                 r#"<path d="M6.38 18.7 4 21"/><path d="M17.64 18.67 20 21"/><path d="m9 13 2 2 4-4"/>"#,
+            ),
+            Icon::SpeedLimit => concat!(
+                r#"<path d="m12 14 4-4"/>"#,
+                r#"<path d="M3.34 19a10 10 0 1 1 17.32 0"/>"#,
             ),
             Icon::StartQueue => concat!(
                 r#"<rect width="14" height="14" x="8" y="8" rx="2" ry="2"/>"#,
@@ -176,6 +181,7 @@ impl Icon {
             Icon::DeleteCompleted => ("#df6a9c", "#8180c0"),
             Icon::Options => ("#7883c2", "#9b84d0"),
             Icon::Scheduler => ("#a986d2", "#c0957a"),
+            Icon::SpeedLimit => ("#3d8ee6", "#2bb3a3"),
             Icon::StartQueue => ("#93b6f2", "#90c6b6"),
             Icon::StopQueue => ("#a2c2f2", "#c4688f"),
             // Ours: IDM's grip has orange arrows.
@@ -206,6 +212,7 @@ impl Icon {
             Icon::DeleteCompleted => "delete-completed",
             Icon::Options => "options",
             Icon::Scheduler => "scheduler",
+            Icon::SpeedLimit => "speed-limit",
             Icon::StartQueue => "start-queue",
             Icon::StopQueue => "stop-queue",
             Icon::DragOut => "drag-out",
@@ -244,10 +251,10 @@ impl Icon {
         }
     }
 
-    /// The SVG for this icon, inked from `a` to `b`.
-    fn svg(self, a: &str, b: &str) -> String {
+    /// The SVG for this icon, inked with flat solid color `a`.
+    fn svg(self, a: &str, _b: &str) -> String {
         format!(
-            r#"<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="url(#g)" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><defs><linearGradient id="g" gradientUnits="userSpaceOnUse" x1="2" y1="2" x2="22" y2="22"><stop offset="0" stop-color="{a}"/><stop offset="1" stop-color="{b}"/></linearGradient></defs>{}</svg>"#,
+            r#"<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="{a}" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">{}</svg>"#,
             self.body()
         )
     }
@@ -265,6 +272,7 @@ impl Icon {
             Icon::DeleteCompleted => "tb-delete-completed",
             Icon::Options => "tb-options",
             Icon::Scheduler => "tb-scheduler",
+            Icon::SpeedLimit => "tb-speed-limit",
             Icon::StartQueue => "tb-start-queue",
             Icon::StopQueue => "tb-stop-queue",
             _ => return None,
@@ -282,6 +290,23 @@ impl Icon {
             return Image::new(src).tint(tint);
         }
         Image::new(self.source(enabled))
+    }
+
+    /// The icon painted with an explicit color (e.g. white on primary buttons).
+    pub fn image_colored(self, color: egui::Color32) -> Image<'static> {
+        let hex = crate::palette::to_hex(color);
+        let uri: &'static str = Box::leak(
+            format!(
+                "bytes://mdm/toolbar/{}-color-{}.svg",
+                self.name(),
+                hex.trim_start_matches('#')
+            )
+            .into_boxed_str(),
+        );
+        Image::new(ImageSource::Bytes {
+            uri: uri.into(),
+            bytes: egui::load::Bytes::Shared(self.svg(&hex, &hex).into_bytes().into()),
+        })
     }
 
     /// The icon as an image source (fileicons.rs shows Add Torrent's magnet for a .torrent).

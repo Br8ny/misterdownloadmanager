@@ -135,9 +135,8 @@ pub const UPLOAD: usize = 12;
 pub const DEFAULT_WIDTHS: [f32; COLS] = [
     150.0, 20.0, 75.0, 132.0, 75.0, 95.0, 65.0, 200.0, 145.0, 62.0, 64.0, 92.0, 100.0,
 ];
-/// Default display order: Source first, then IDM's, a torrent's three columns after its rate, and
-/// Added after Last Try Date.
-const DEFAULT_ORDER: [usize; COLS] = [SOURCE, 0, 1, 2, 3, 4, 5, UPLOAD, PEERS, RATIO, 6, ADDED, 7];
+/// Default display order: Name, Size, Speed, Time left, Status, Q, Source, Added...
+const DEFAULT_ORDER: [usize; COLS] = [0, 2, RATE, 4, STATUS, 1, SOURCE, ADDED, 6, 7, PEERS, RATIO, UPLOAD];
 
 const MIN_WIDTH: f32 = 16.0;
 /// How far from a separator a press grabs it for resizing.
@@ -404,6 +403,8 @@ pub struct Row {
     /// The speed limit holding the download back (#1191), said by the Transfer rate cell's tip:
     /// the column is too narrow for it beside the speed.
     pub rate_tip: Option<String>,
+    /// Download progress fraction 0.0..=1.0 for the thin solid progress bar under the file name.
+    pub progress: Option<f32>,
 }
 
 #[derive(Default)]
@@ -1042,7 +1043,33 @@ pub fn show(
             for (c, x0, x1) in &cols {
                 // The file-type icon sits in the File Name column, wherever it is.
                 let tx = if *c == 0 {
-                    icons.paint_in(ui, &bp, row.icon.clone(), pos2(x0 + 4.0, top));
+                    icons.paint_in(ui, &bp, row.icon.clone(), pos2(x0 + 4.0, top + 2.0));
+                    if let Some(progress) = row.progress {
+                        let bar_x = x0 + 22.0;
+                        let bar_w = (x1 - bar_x - 8.0).max(10.0);
+                        let bar_y = top + row_h() - 5.0;
+                        let bar_h = 3.0;
+                        let c_colors = crate::theme::colors();
+                        let track_c = if sel {
+                            c_colors.selection_muted
+                        } else {
+                            c_colors.progress_track
+                        };
+                        let fill_c = if row.status_group == "Error" {
+                            c_colors.error
+                        } else if row.status_group == "Complete" {
+                            c_colors.success
+                        } else if sel {
+                            c_colors.button_accent_text
+                        } else {
+                            c_colors.accent
+                        };
+                        fill(&bp, bar_x, bar_y, bar_x + bar_w, bar_y + bar_h - 1.0, track_c);
+                        let fill_w = (bar_w * progress.clamp(0.0, 1.0)).round();
+                        if fill_w > 0.0 {
+                            fill(&bp, bar_x, bar_y, bar_x + fill_w, bar_y + bar_h - 1.0, fill_c);
+                        }
+                    }
                     x0 + 22.0
                 } else {
                     x0 + 6.0

@@ -1858,19 +1858,15 @@ pub enum ToolbarEvent {
     Keys(usize),
 }
 
-/// Paint the etch (y 20, 21) and the toolbar band (y 22–91).
-/// Client y where the panes (Categories, list) start: below the toolbar band, in both modes.
+/// Client y where the panes (Categories, list) start: below the toolbar band.
 pub fn pane_top() -> f32 {
-    70.0
+    48.0
 }
 
 /// The main toolbar: `buttons` (icon, English label, enabled), and `keys`, the button that has
-/// the keys while the toolbar has them (Tab reaches it: #1190). With the keys, Left / Right
-/// (mirrored right to left), Home and End move along the buttons, greyed ones too (a screen
-/// reader says they are unavailable); Enter or Space presses the button; Down, Alt+Down or F4
-/// opens a drop-down button's menu. A thin focus ring shows the button once the keyboard is in
-/// use, the one every control has. For screen readers it is a toolbar of named buttons they
-/// can focus and press.
+/// the keys while the toolbar has them (Tab reaches it: #1190).
+/// Left group: Add (primary button), Resume, Pause, Delete.
+/// Right group: Scheduler, Speed limit, Settings.
 pub fn toolbar(
     ui: &mut Ui,
     o: Pos2,
@@ -1880,37 +1876,24 @@ pub fn toolbar(
 ) -> Option<ToolbarEvent> {
     let p = ui.painter().clone();
     let top = o.y + MENU_H;
+    let band_h = 48.0;
     let c = crate::theme::colors();
-    fill(&p, o.x, top, o.x + width - 1.0, top, c.toolbar_line);
-    fill(
+    let m = crate::theme::metrics();
+    let radius = m.button_radius;
+
+    // Flat toolbar background and 1px hairline top/bottom borders.
+    let band = Rect::from_min_size(pos2(o.x, top), vec2(width, band_h));
+    p.rect_filled(winui::rect(band), 0.0, c.window);
+    winui::fill_l(&p, o.x, top, o.x + width - 1.0, top, c.toolbar_line);
+    winui::fill_l(
         &p,
         o.x,
-        top + 1.0,
+        top + band_h - 1.0,
         o.x + width - 1.0,
-        top + 1.0,
-        c.toolbar_line_light,
+        top + band_h - 1.0,
+        c.toolbar_line,
     );
-    // Both modes (light-main.md; dark changes only colours): Tahoma labels, 66 px buttons, a
-    // 68 px band.
-    let (font, base_w, band_h) = (winui::tahoma(), 66.0f32, 68.0);
-    let band = Rect::from_min_size(pos2(o.x, top + 2.0), vec2(width, band_h));
-    p.rect_filled(band, 0.0, WINDOW_BG());
-    let mut x = o.x;
-    let mut event = None;
-    let is_dropdown =
-        |icon: &Icon| matches!(icon, Icon::StartQueue | Icon::StopQueue | Icon::AddTorrent);
-    // A toolbar wider than the window (long translations): the longest labels give way first,
-    // cut with "..." and whole on hover, so every button stays on screen.
-    let natural: Vec<(f32, f32)> = buttons
-        .iter()
-        .map(|(icon, label, _)| {
-            let ext = text_width_font(&p, font.clone(), crate::i18n::tc("toolbar", label)).round();
-            (ext, if is_dropdown(icon) { 15.0 } else { 0.0 })
-        })
-        .collect();
-    let cap = label_cap(&natural, base_w, width);
-    // For screen readers (#1190: the buttons weren't there at all): a toolbar, named as View's
-    // menu item names it, its buttons inside it.
+
     let bar = ui.interact(
         winui::rect(band),
         egui::Id::unique("toolbar"),
@@ -1925,187 +1908,235 @@ pub fn toolbar(
     );
     ui.ctx()
         .accesskit_node_builder(bar.id, |n| n.set_author_id("toolbar"));
+
+    let mut event = None;
     if winui::focus_target(ui.ctx(), bar.id) {
         event = Some(ToolbarEvent::Keys(keys.unwrap_or(0)));
     }
     let bar_ui = ui.new_child(egui::UiBuilder::new().accessibility_parent(bar.id));
-    let keys = keys.map(|k| k.min(buttons.len().saturating_sub(1)));
-    // Each button's leading x, for its drop-down menu opened from the keys.
-    let mut lefts = Vec::with_capacity(buttons.len());
-    for (i, (icon, label, enabled)) in buttons.iter().enumerate() {
-        lefts.push(x);
-        let full = crate::i18n::tc("toolbar", label);
-        let dropdown = is_dropdown(icon);
-        // IDM's buttons are 66 px; ours grow only when a full label needs it (user
-        // decision), up to the cap that keeps the toolbar inside the window.
-        let full_ext = text_width_font(&p, font.clone(), full).round();
-        let bw = base_w.max((full_ext + 12.0).min(cap));
-        let cut = full_ext + 12.0 > bw;
-        let shown = if cut {
-            winui::ellipsize(&p, &font, full, bw - 12.0)
+    let font = winui::tahoma();
+
+    // Check if toolbar needs to be compact (show icons only for secondary buttons).
+    let natural_w: f32 = buttons
+        .iter()
+        .enumerate()
+        .map(|(i, (_, label, _))| {
+            let full = crate::i18n::tc("toolbar", label);
+            let ext = text_width_font(&p, font.clone(), full).round();
+            if i == 0 {
+                ext + 54.0
+            } else {
+                ext + 40.0
+            }
+        })
+        .sum::<f32>()
+        + 64.0;
+    let compact = width < natural_w.max(680.0);
+
+    // Calculate geometries for left group (0..4) and right group (4..7).
+    let btn_h = 32.0;
+    let btn_y = top + (band_h - btn_h) / 2.0;
+    let mut rects = vec![Rect::ZERO; buttons.len()];
+
+    // Left group: 0..4
+    let mut cur_x = o.x + 8.0;
+    let left_count = 4.min(buttons.len());
+    for i in 0..left_count {
+        let full = crate::i18n::tc("toolbar", buttons[i].1);
+        let ext = text_width_font(&p, font.clone(), full).round();
+        let bw = if i == 0 {
+            (ext + 54.0).max(72.0)
+        } else if compact {
+            32.0
         } else {
-            full.to_owned()
+            (ext + 38.0).max(64.0)
         };
-        let label = &shown;
-        let ext = text_width_font(&p, font.clone(), label).round();
-        let total = bw + if dropdown { 15.0 } else { 0.0 };
-        // Laid out in English from the leading edge; each part made where it is on screen (the
-        // first button at the right in RTL, a drop-down's arrow after its button).
-        let rc = winui::rect(Rect::from_min_size(
-            pos2(x, band.top()),
-            vec2(total, band_h),
-        ));
-        let resp = bar_ui.interact(rc, egui::Id::unique(("tb", i)), winui::pointer_only());
-        let resp = if cut { resp.on_hover_text(full) } else { resp };
-        // A button named as its whole label, greyed or not; a drop-down's arrow is its Expand
-        // (its menu); a screen reader can move its focus to it (the toolbar takes the keys).
+        rects[i] = Rect::from_min_size(pos2(cur_x, btn_y), vec2(bw, btn_h));
+        cur_x += bw + 6.0;
+    }
+
+    // Right group: 4..buttons.len()
+    let mut cur_rx = o.x + width - 8.0;
+    for i in (left_count..buttons.len()).rev() {
+        let full = crate::i18n::tc("toolbar", buttons[i].1);
+        let ext = text_width_font(&p, font.clone(), full).round();
+        let bw = if compact { 32.0 } else { (ext + 38.0).max(64.0) };
+        cur_rx -= bw;
+        rects[i] = Rect::from_min_size(pos2(cur_rx, btn_y), vec2(bw, btn_h));
+        cur_rx -= 6.0;
+    }
+
+    for (i, (icon, label, enabled)) in buttons.iter().enumerate() {
+        let full = crate::i18n::tc("toolbar", label);
+        let rect = rects[i];
+        let scr_rect = winui::rect(rect);
+        let is_add = i == 0;
+        let resp = bar_ui.interact(scr_rect, egui::Id::unique(("tb", i)), winui::pointer_only());
+        let resp = if compact && !is_add {
+            resp.on_hover_text(full)
+        } else {
+            resp
+        };
+
         winui::expose(&resp, egui::Role::Button, full, *enabled, None);
-        if dropdown {
+        if is_add {
             use egui::accesskit::{Action, HasPopup};
             ui.ctx().accesskit_node_builder(resp.id, |n| {
                 n.set_has_popup(HasPopup::Menu);
                 n.add_action(Action::Expand);
             });
             if ui.input(|inp| inp.has_accesskit_action_request(resp.id, Action::Expand)) {
-                event = Some(ToolbarEvent::Drop(i, pos2(winui::mx(x), o.y + 85.0)));
+                event = Some(ToolbarEvent::Drop(
+                    i,
+                    pos2(winui::mx(rect.left()), top + band_h - 4.0),
+                ));
             }
         }
         if winui::focus_target(ui.ctx(), resp.id) {
             event = Some(ToolbarEvent::Keys(i));
         }
-        let past_button = |q: Pos2| winui::mx(q.x) >= x + bw;
-        if *enabled && resp.hovered() {
-            // Hover (IDM 6.42, captured 2026-10-30): the button's own width, from the band's top,
-            // square. Dark: a flat #33414d. Light: Windows' hot button, #e5f3ff with a 1 px
-            // #cce8ff border. As much room under the label as above the icon (user request
-            // 2026-11-01: IDM's 61 px left the label on the bottom edge): 65 tall, inside the
-            // band. Beyond IDM (which lights only the button part, user
-            // request 2026-10-29): a drop-down is a split button — the part under the pointer is
-            // lit (pressed while the mouse is down), the other part faintly, a 1 px divider between.
-            let h = 65.0;
-            let (hot_c, faint_c, down_c, edge_c, border_c) = (
-                c.toolbar_hot,
-                c.toolbar_hot_faint,
-                c.toolbar_pressed,
-                c.toolbar_hot_edge,
-                c.toolbar_hot_border,
-            );
-            let on_arrow = dropdown && resp.hover_pos().is_some_and(past_button);
-            let down = resp.is_pointer_button_down_on();
-            let main = winui::rect(Rect::from_min_size(pos2(x, band.top()), vec2(bw, h)));
-            // The arrow part starts on the button's last column: their borders share one line.
-            let arrow = winui::rect(Rect::from_min_size(
-                pos2(x + bw - 1.0, band.top()),
-                vec2(total - bw + 1.0, h),
-            ));
-            let lit = |r: Rect, under: bool| {
-                let c = match (under, down) {
-                    (true, true) => down_c,
-                    (true, false) => hot_c,
-                    (false, _) => faint_c,
-                };
-                p.rect_filled(r, 0.0, c);
-                // None in the dark look (a transparent border isn't drawn).
-                p.rect_stroke(
-                    r,
-                    0.0,
-                    egui::Stroke::new(1.0, border_c),
-                    egui::StrokeKind::Inside,
-                );
-            };
-            lit(main, !on_arrow);
-            if dropdown {
-                lit(arrow, on_arrow);
-                // The divider: the parts' shared edge, one line.
-                winui::fill_l(
-                    &p,
-                    x + bw - 1.0,
-                    band.top(),
-                    x + bw - 1.0,
-                    band.top() + h - 1.0,
-                    edge_c,
-                );
-            }
-        }
-        let cx = x + bw / 2.0;
-        let icon_rect = Rect::from_min_size(
-            pos2(cx - 16.0, top + 9.5 + 20.0 - 20.0 + 0.0),
-            vec2(32.0, 32.0),
-        )
-        .translate(vec2(0.0, 0.0));
-        let icon_rect = Rect::from_center_size(pos2(cx, top + 25.5), icon_rect.size());
-        // Placed, not mirrored: an icon keeps its look.
-        icon.image(*enabled).paint_at(ui, winui::rect(icon_rect));
-        // Label: x = btn.x + floor((w − ext)/2), +1 for drop-downs, last ink row 58. Every label
-        // on one line (IDM draws the drop-downs' 1 px lower: in one row it read as a mistake).
-        let mut lx = x + ((bw - ext) / 2.0).floor();
-        if dropdown {
-            lx += 1.0;
-        }
-        let ly = top + 58.0;
-        text_font(
-            &p,
-            font.clone(),
-            lx,
-            ly,
-            label,
-            if *enabled { TEXT() } else { TB_DISABLED() },
-        );
-        if dropdown {
-            let ax = x + bw + 4.0;
-            let ay = top + 31.0;
-            // The split's divider at rest (user choice 2026-10-29, "B"): a classic etched
-            // toolbar separator — a shadow line and a highlight beside it — 24 px tall, centred
-            // on the arrow; the hover draws the full divider instead.
-            if !(*enabled && resp.hovered()) {
-                let (shadow, light) = (c.toolbar_split_shadow, c.toolbar_split_light);
-                let (y0, y1) = (ay - 10.0, ay + 13.0);
-                winui::fill_l(&p, x + bw - 1.0, y0, x + bw - 1.0, y1, shadow);
-                winui::fill_l(&p, x + bw, y0, x + bw, y1, light);
-            }
-            for (row, half) in [3.0f32, 2.0, 1.0, 0.0].iter().enumerate() {
-                winui::fill_l(
-                    &p,
-                    ax + 3.0 - half,
-                    ay + row as f32,
-                    ax + 3.0 + half,
-                    ay + row as f32,
-                    TB_ARROW(),
-                );
-            }
-        }
-        // No right-click menu: it would offer toolbar looks (sizes, styles) and only one is
-        // built.
-        // Not a `let` inside the `if`: in a let-chain `&&` ends the binding, so the pointer test
-        // became a condition of its own and only the arrow part ever clicked (0.2.3).
-        let on_arrow = dropdown && resp.interact_pointer_pos().is_some_and(past_button);
-        // The arrow is a button of its own (a split button): its menu lists every queue, so it
-        // works while the main one's button is greyed.
-        if resp.clicked() && (*enabled || on_arrow) {
-            // The drop-down menu's top-left is the button's left edge at client y 85; in RTL its
-            // top-right at the button's right edge.
-            event = Some(if on_arrow {
-                ToolbarEvent::Drop(i, pos2(winui::mx(x), o.y + 85.0))
+
+        let on_arrow = is_add && resp.hover_pos().is_some_and(|pt| winui::mx(pt.x) >= rect.right() - 22.0);
+
+        if is_add {
+            // Primary button: accent color fill, white text and white monochrome icon.
+            let bg = if !*enabled {
+                c.button_disabled
+            } else if resp.is_pointer_button_down_on() {
+                c.button_accent_pressed
+            } else if resp.hovered() {
+                c.button_accent_hot
             } else {
-                ToolbarEvent::Click(i)
-            });
+                c.button_accent
+            };
+            p.rect_filled(scr_rect, radius, bg);
+            p.rect_stroke(
+                scr_rect,
+                radius,
+                Stroke::new(1.0, bg),
+                egui::StrokeKind::Inside,
+            );
+
+            // Icon:
+            let icon_rect = Rect::from_center_size(
+                pos2(rect.left() + 16.0, rect.center().y),
+                vec2(16.0, 16.0),
+            );
+            icon.image_colored(c.button_accent_text)
+                .paint_at(ui, winui::rect(icon_rect));
+
+            // Label:
+            let text_x = rect.left() + 30.0;
+            let text_y = rect.center().y + 4.0;
+            text_font(&p, font.clone(), text_x, text_y, full, c.button_accent_text);
+
+            // Arrow section:
+            let arrow_x = rect.right() - 12.0;
+            let arrow_y = rect.center().y;
+            if resp.hovered() {
+                winui::fill_l(
+                    &p,
+                    rect.right() - 22.0,
+                    rect.top() + 5.0,
+                    rect.right() - 22.0,
+                    rect.bottom() - 5.0,
+                    c.button_accent_pressed,
+                );
+            }
+            // Chevron arrow:
+            p.line_segment(
+                [
+                    pos2(winui::mx(arrow_x - 3.5), arrow_y - 2.0),
+                    pos2(winui::mx(arrow_x), arrow_y + 1.5),
+                ],
+                Stroke::new(1.5, c.button_accent_text),
+            );
+            p.line_segment(
+                [
+                    pos2(winui::mx(arrow_x), arrow_y + 1.5),
+                    pos2(winui::mx(arrow_x + 3.5), arrow_y - 2.0),
+                ],
+                Stroke::new(1.5, c.button_accent_text),
+            );
+
+            // The whole button is clickable: clicking the button triggers Add URL,
+            // while clicking specifically on the chevron arrow or right clicking opens the drop menu.
+            if resp.clicked() && *enabled {
+                if on_arrow {
+                    event = Some(ToolbarEvent::Drop(
+                        i,
+                        pos2(winui::mx(rect.left()), top + band_h - 4.0),
+                    ));
+                } else {
+                    event = Some(ToolbarEvent::Click(i));
+                }
+            }
+            if resp.secondary_clicked() && *enabled {
+                event = Some(ToolbarEvent::Drop(
+                    i,
+                    pos2(winui::mx(rect.left()), top + band_h - 4.0),
+                ));
+            }
+        } else {
+            // Secondary buttons: flat solid background, 1px border.
+            let (bg, border_c, text_c) = if !*enabled {
+                (
+                    Color32::TRANSPARENT,
+                    c.button_disabled_border,
+                    c.button_disabled,
+                )
+            } else if resp.is_pointer_button_down_on() {
+                (c.button_pressed, c.button_border, c.button_text)
+            } else if resp.hovered() {
+                (c.button_hot, c.button_border, c.button_text)
+            } else {
+                (c.button, c.button_border, c.button_text)
+            };
+            p.rect_filled(scr_rect, radius, bg);
+            p.rect_stroke(
+                scr_rect,
+                radius,
+                Stroke::new(1.0, border_c),
+                egui::StrokeKind::Inside,
+            );
+
+            if compact {
+                let icon_rect = Rect::from_center_size(
+                    pos2(rect.center().x, rect.center().y),
+                    vec2(16.0, 16.0),
+                );
+                icon.image(*enabled).paint_at(ui, winui::rect(icon_rect));
+            } else {
+                let icon_rect = Rect::from_center_size(
+                    pos2(rect.left() + 16.0, rect.center().y),
+                    vec2(16.0, 16.0),
+                );
+                icon.image(*enabled).paint_at(ui, winui::rect(icon_rect));
+                let text_x = rect.left() + 30.0;
+                let text_y = rect.center().y + 4.0;
+                text_font(&p, font.clone(), text_x, text_y, full, text_c);
+            }
+
+            if resp.clicked() && *enabled {
+                event = Some(ToolbarEvent::Click(i));
+            }
         }
-        // The button with the keys: what a screen reader says has the focus, and the focus ring
-        // every control shows, inside the square its hover lights, only once the keyboard is in
-        // use (winui::focus_ring).
+
         if keys == Some(i) {
             winui::keys_with(ui.ctx(), resp.id);
-            let square = Rect::from_min_size(pos2(x, band.top()), vec2(total, 65.0));
-            winui::focus_ring(&p, winui::rect(square.shrink(3.0)));
+            winui::focus_ring(&p, scr_rect);
         }
-        x += total;
     }
+
     if let Some(k) = keys
         && event.is_none()
     {
         let enabled = buttons.get(k).is_some_and(|b| b.2);
-        let dropdown = buttons.get(k).is_some_and(|b| is_dropdown(&b.0));
-        let at = pos2(winui::mx(lefts.get(k).copied().unwrap_or(o.x)), o.y + 85.0);
+        let dropdown = k == 0;
+        let at = pos2(
+            winui::mx(rects.get(k).map(|r| r.left()).unwrap_or(o.x)),
+            top + band_h - 4.0,
+        );
         event = ui.input_mut(|i| toolbar_keys(i, k, buttons.len(), enabled, dropdown, at));
     }
     event
@@ -2440,24 +2471,44 @@ pub fn categories(
         let icon_x = o.x + if r.level == 0 { 30.0 } else { 49.0 };
         let text_x = o.x + if r.level == 0 { 51.0 } else { 70.0 };
         let ext = text_width_font(&p, winui::tahoma(), crate::i18n::t(&r.label));
+        let c = crate::theme::colors();
+        let row = winui::rect(
+            Rect::from_min_size(pos2(area.left(), top), vec2(area.width(), 16.0)).intersect(area),
+        );
+        let resp = rows_ui.interact(
+            row,
+            egui::Id::unique(("tree-row", k)),
+            winui::pointer_only(),
+        );
+
         if r.selected {
-            // The inactive selection grey behind the label, in both modes (#f0f0f0 on the white
-            // tree could not be seen).
-            winui::fill_l(
-                &tp,
-                text_x - 2.0,
-                top,
-                text_x + ext + 1.0,
-                top + 15.0,
-                winui::SELECTED_INACTIVE(),
+            // Flat accent selection across the row, 4px corner radius.
+            let sel_rect = winui::rect(
+                Rect::from_min_max(
+                    pos2(area.left() + 2.0, top),
+                    pos2(area.right() - 2.0, top + 15.0),
+                )
+                .intersect(area),
             );
+            tp.rect_filled(sel_rect, 4.0, c.selection);
+            // 3px solid accent indicator at the leading edge.
+            winui::fill_l(&tp, o.x + 3.0, top + 1.0, o.x + 5.0, top + 14.0, c.accent);
+        } else if resp.hovered() {
+            let hov_rect = winui::rect(
+                Rect::from_min_max(
+                    pos2(area.left() + 2.0, top),
+                    pos2(area.right() - 2.0, top + 15.0),
+                )
+                .intersect(area),
+            );
+            tp.rect_filled(hov_rect, 4.0, c.subtle_hot);
         }
+
         if let Some(open) = r.expander {
-            if crate::theme::colors().tree_chevrons {
+            if c.tree_chevrons {
                 winui::fill_l(&tp, o.x + 11.0, top, o.x + 26.0, top + 15.0, TREE_BG());
                 chevron(&tp, o.x, top, open, r.selected);
             } else {
-                // Classic box; nothing opaque around it, so connectors run up to it.
                 expander_box(&tp, o.x, top, open);
             }
         }
@@ -2468,20 +2519,20 @@ pub fn categories(
                 pos2(icon_x + 7.0, top + 7.0),
                 vec2(9.0, 9.0),
             ));
-            // The check badge from the theme's icon set, where it has one.
             let themed =
                 name == "tick" && crate::themeicons::paint(ui, &tp, "misc-emblem-ok", rc, true);
             if !themed && let Some(src) = silk(name) {
                 paint_image(ui, &tp, src, rc);
             }
         }
+        let ink = if r.selected { c.selection_text } else { TEXT() };
         text_font(
             &tp,
             winui::tahoma(),
             text_x,
             top + 11.0,
             crate::i18n::t(&r.label),
-            TEXT(),
+            ink,
         );
         if keys && r.selected {
             winui::focus_ring(
@@ -2494,24 +2545,16 @@ pub fn categories(
         }
         if let Some(n) = r.count {
             let count = count_text(n);
+            let count_ink = if r.selected { c.selection_text } else { winui::MUTED() };
             text_font(
                 &tp,
                 winui::tahoma(),
                 text_x + ext + 5.0,
                 top + 11.0,
                 &count,
-                winui::MUTED(),
+                count_ink,
             );
         }
-
-        let row = winui::rect(
-            Rect::from_min_size(pos2(area.left(), top), vec2(area.width(), 16.0)).intersect(area),
-        );
-        let resp = rows_ui.interact(
-            row,
-            egui::Id::unique(("tree-row", k)),
-            winui::pointer_only(),
-        );
         // A tree item: its name (with its count), selected, open or shut, its level; Click
         // selects it (egui's own), Expand / Collapse open and shut it, Show context menu opens
         // its menu.

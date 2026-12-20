@@ -775,10 +775,8 @@ impl Progress {
 
         let lower = o + vec2(0.0, self.status_drop());
 
-        // The progress bar: IDM's green on the shared, themed track. After the last byte, while
-        // the file is checked or a video joined (#736), it starts again in the accent colour and
-        // shows how far that is.
-        let bar = r(lower, 17.0, 180.0, 513.0, 16.0);
+        // Thin solid progress bar (4px), flat, no glossy fill.
+        let bar = r(lower, 17.0, 186.0, 513.0, 4.0);
         match finishing_fraction(snap) {
             Some(f) => winui::meter_in(&p, bar, f as f32, crate::theme::colors().accent),
             None => winui::meter(&p, bar, drawn.0 as f32),

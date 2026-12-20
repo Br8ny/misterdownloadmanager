@@ -33,6 +33,7 @@ pub(crate) enum View {
     Cat(Category),
     Unfinished(Option<Category>),
     Finished(Option<Category>),
+    Torrents,
     /// A queue (index into `App::queues`).
     Queue(usize),
 }
@@ -1064,6 +1065,8 @@ enum Popup {
     QueueDrop(bool),
     /// The Add Torrent button's drop-down arrow.
     TorrentDrop,
+    /// The Add button's drop-down menu.
+    AddDrop,
     /// Right-click on the drop target.
     DropTarget,
     /// Categories right-click: the node's view (None: the "Queues" root).
@@ -1183,6 +1186,8 @@ enum Branch {
     All,
     Unfinished,
     Finished,
+    Categories,
+    Torrents,
     Queues,
 }
 
@@ -1215,6 +1220,7 @@ pub struct App {
     all_open: bool,
     unfinished_open: bool,
     finished_open: bool,
+    categories_open: bool,
     queues_open: bool,
     add_url: Option<AddUrl>,
     file_info: Option<FileInfo>,
@@ -1969,6 +1975,7 @@ impl App {
             Some(View::Queue(q)) if q < queues.len() => View::Queue(q),
             Some(v @ View::Cat(c)) if known(Some(c)) => v,
             Some(v @ (View::Unfinished(c) | View::Finished(c))) if known(c) => v,
+            Some(View::Torrents) => View::Torrents,
             _ => View::All,
         };
         let show_categories = settings.show_categories;
@@ -1990,6 +1997,7 @@ impl App {
             all_open,
             unfinished_open,
             finished_open,
+            categories_open: true,
             queues_open,
             maximized: None,
             a11y_lang: "",
@@ -2194,118 +2202,111 @@ impl App {
             .collect()
     }
 
-    /// An empty list's message, centred in its rows' area `body` (English): an icon, what is
-    /// empty, why, and the one thing to do about it (clear the filters, show every download,
-    /// add one). Returns that command when it is clicked.
+    /// An empty list's message: one line of text plus an Add button.
     fn empty_state(&self, ui: &Ui, body: egui::Rect) -> Option<Cmd> {
         let p = ui.painter();
         let filtered = self.list.filters.iter().any(Option::is_some) && !self.view_ids().is_empty();
-        let (title, why, action, cmd) = if filtered {
-            (
-                // i18n: title in the empty download list, when the column filters hide every download
-                "No downloads match the filters",
-                // i18n: in the empty download list, under its title
-                "The column filters hide every download in this view.",
-                "Clear all filters",
-                Cmd::ClearFilters,
-            )
+        let (text, action, cmd) = if filtered {
+            ("No downloads match the filters", "Clear all filters", Cmd::ClearFilters)
         } else if !self.items.is_empty() {
-            (
-                // i18n: title in the empty download list (this category or queue has no downloads)
-                "No downloads here",
-                // i18n: in the empty download list, under its title
-                "This category or queue holds no downloads yet.",
-                // i18n: link in the empty download list: go to the All Downloads view
-                "Show all downloads",
-                Cmd::ShowAll,
-            )
+            ("No downloads here", "Show all downloads", Cmd::ShowAll)
         } else {
-            (
-                // i18n: title in the empty download list when there are no downloads at all
-                "No downloads yet",
-                // i18n: in the empty download list, under its title
-                "The downloads you add, or drop on this window, show here.",
-                // i18n: link in the empty download list: opens Add URL
-                "Add new download",
-                Cmd::AddUrl,
-            )
+            ("No downloads yet", "Add", Cmd::AddUrl)
         };
-        let (title, why) = (crate::i18n::t(title), crate::i18n::t(why));
-        let title_font = winui::tahoma_bold();
-        let tw = winui::text_width_font(p, title_font.clone(), title);
-        let ww = winui::text_width(p, why);
-        let aw = winui::text_width(p, crate::i18n::t(action));
-        // The block: icon 40, title, reason, link; in the middle, or under the header when
-        // the list is short.
-        let block_h = 40.0 + 14.0 + 16.0 + 8.0 + 13.0 + 14.0 + 13.0;
-        let top = (body.center().y - block_h / 2.0).max(body.top() + 16.0);
+        let label = crate::i18n::t(text);
+        let btn_label = crate::i18n::t(action);
+        let font = winui::tahoma();
+        let tw = winui::text_width_font(p, font.clone(), label);
+        let bw = (winui::text_width_font(p, font.clone(), btn_label) + 24.0).max(64.0);
+        let total_w = tw + 16.0 + bw;
+        let cy = body.center().y;
         let cx = body.center().x;
-        // A download glyph in the muted ink (outlined, as the toolbar's icons are).
-        let ink = egui::Stroke::new(1.5, winui::MUTED());
-        let c = winui::rect(egui::Rect::from_center_size(
-            pos2(cx, top + 20.0),
-            egui::vec2(1.0, 1.0),
-        ))
-        .center();
-        p.circle_stroke(c, 19.0, ink);
-        p.line_segment([c + egui::vec2(0.0, -10.0), c + egui::vec2(0.0, 9.0)], ink);
-        p.line_segment([c + egui::vec2(-7.0, 2.0), c + egui::vec2(0.0, 9.0)], ink);
-        p.line_segment([c + egui::vec2(7.0, 2.0), c + egui::vec2(0.0, 9.0)], ink);
-        let y = top + 40.0 + 14.0 + 12.0;
-        winui::text_font(p, title_font, cx - tw / 2.0, y, title, winui::TEXT());
-        let y = y + 8.0 + 13.0;
-        winui::text(p, cx - ww / 2.0, y, why, winui::MUTED());
-        let y = y + 14.0 + 13.0;
-        winui::link(ui, p, cx - aw / 2.0, y, action, "empty-action").then_some(cmd)
+        let text_x = cx - total_w / 2.0;
+        let text_y = cy + 4.0;
+        winui::text_font(p, font.clone(), text_x, text_y, label, winui::MUTED());
+
+        let btn_rect = Rect::from_min_size(pos2(text_x + tw + 16.0, cy - 13.0), vec2(bw, 26.0));
+        let c = crate::theme::colors();
+        let radius = crate::theme::metrics().button_radius;
+        let resp = ui.interact(
+            winui::rect(btn_rect),
+            egui::Id::unique("empty-add-btn"),
+            winui::pointer_only(),
+        );
+        let bg = if resp.is_pointer_button_down_on() {
+            c.button_accent_pressed
+        } else if resp.hovered() {
+            c.button_accent_hot
+        } else {
+            c.button_accent
+        };
+        p.rect_filled(winui::rect(btn_rect), radius, bg);
+        let btn_tx = (btn_rect.center().x - winui::text_width_font(p, font.clone(), btn_label) / 2.0).round();
+        winui::text_font(p, font, btn_tx, text_y, btn_label, c.button_accent_text);
+        if resp.clicked() {
+            Some(cmd)
+        } else {
+            None
+        }
     }
 
-    /// The strip under the list: how many downloads are shown and selected, how many run and
-    /// how fast in all (beyond IDM, which has no status bar).
+    /// Bottom status bar: active count, total speed, limiter state, browser connection state.
     fn status_strip(&self, ui: &Ui, o: Pos2, w: f32, h: f32, shown: usize) {
         let p = ui.painter();
         let top = o.y + h - STRIP_H;
-        // Centred in the band it reads as: the strip and the 5 px gap above it, under the panes.
         let baseline = winui::baseline_in(top - 5.0, STRIP_H + 5.0);
-        let n = shown as u64;
-        let mut left = crate::i18n::tn(n, "{n} download", "{n} downloads");
-        let selected = self.selection.ids().len() as u64;
-        if selected > 1 {
-            left += "   ";
-            left += &crate::i18n::tn(selected, "{n} selected", "{n} selected");
-        }
-        let right = self.strip_right(p, w);
-        // For screen readers, a status bar of what it says (#1190), read with the reader's status
-        // bar key (NVDA+End); not a Tab stop, as Windows' status bars aren't. Made first, under
-        // the parts that show a cut text whole on hover.
+
+        let active_count = self.items.iter().filter(|i| i.live.is_some()).count();
+        let total_count = self.items.len();
+        let selected_count = self.selection.ids().len();
+        let count_text = if selected_count > 1 {
+            format!("{} active ({} of {}), {} selected", active_count, shown, total_count, selected_count)
+        } else {
+            format!("{} active ({} of {})", active_count, shown, total_count)
+        };
+
+        let speed: f64 = self.items.iter().filter(|i| i.live.is_some()).map(|i| i.rate()).sum();
+        let speed_text = format!("Speed: {}", model::rate(speed));
+
+        let limiter_text = match self.limiter_hint() {
+            Some(hint) => format!("Limiter: {}", hint),
+            None => "Limiter: Off".to_string(),
+        };
+
+        let ext_text = if mdm_ipc::extension::seen() {
+            "Extension: Connected"
+        } else {
+            "Extension: Off"
+        };
+
+        // Flat 1px hairline top border:
+        let c = crate::theme::colors();
+        winui::fill_l(p, o.x, top, o.x + w - 1.0, top, c.toolbar_line);
+
         let strip = ui.interact(
             egui::Rect::from_min_max(pos2(o.x, top), pos2(o.x + w, o.y + h)),
             egui::Id::unique("status-strip"),
             egui::Sense::hover(),
         );
-        let said = match &right {
-            Some(r) => format!("{left}, {r}"),
-            None => left.clone(),
-        };
+        let full_status = format!("{}, {}, {}, {}", count_text, speed_text, limiter_text, ext_text);
         winui::expose(
             &strip,
             egui::Role::Status,
-            &said.replace("   ", ", "),
+            &full_status,
             true,
             None,
         );
-        winui::fit(
-            ui,
-            p,
-            o.x + 8.0,
-            baseline,
-            &left,
-            winui::MUTED(),
-            o.x + w / 2.0,
-            "strip-left",
-        );
-        if let Some(right) = right {
-            winui::text_right(p, o.x + w - 10.0, baseline, &right, winui::MUTED());
+
+        let font = winui::tahoma();
+        let section_w = (w / 4.0).max(120.0);
+        winui::text_font(p, font.clone(), o.x + 10.0, baseline, &count_text, winui::MUTED());
+        if w >= 450.0 {
+            winui::text_font(p, font.clone(), o.x + section_w, baseline, &speed_text, winui::MUTED());
         }
+        if w >= 600.0 {
+            winui::text_font(p, font.clone(), o.x + section_w * 2.0, baseline, &limiter_text, winui::MUTED());
+        }
+        winui::text_right(p, o.x + w - 12.0, baseline, ext_text, winui::MUTED());
     }
 
     /// The status strip's right side, in its half of `w` (`p` measures): a list file Import is
@@ -2385,6 +2386,15 @@ impl App {
     fn row(&self, it: &Item, queued: &std::collections::HashSet<u64>, running: usize) -> list::Row {
         // Every byte in (#736): no rate, as once it is complete.
         let receiving = it.live.is_some() && !it.past_last_byte();
+        let progress = if it.status == Status::Complete {
+            Some(1.0)
+        } else if let Some(size) = it.size.filter(|&s| s > 0) {
+            Some((it.downloaded as f32 / size as f32).clamp(0.0, 1.0))
+        } else if it.status == Status::Downloading {
+            Some(0.0)
+        } else {
+            None
+        };
         list::Row {
             status_group: match it.status {
                 // i18n: a download's status (state it is in, not a command): being downloaded now
@@ -2452,6 +2462,7 @@ impl App {
                 .then(|| self.limit_of(it, running))
                 .flatten()
                 .map(model::Limit::tip),
+            progress,
         }
     }
 
@@ -2515,6 +2526,7 @@ impl App {
             View::Cat(c) => i.category == c,
             View::Unfinished(c) => i.status != Status::Complete && in_cat(c),
             View::Finished(c) => i.status == Status::Complete && in_cat(c),
+            View::Torrents => i.torrent.is_some(),
             View::Queue(q) => self.queues.get(q).is_some_and(|q| q.items.contains(&i.id)),
         }
     }
@@ -8598,6 +8610,8 @@ impl App {
         items.push(Radio("Aqua", Cmd::Theme("aqua"), true, on("aqua")));
         // i18n: View → Theme: a style theme's name (a white canvas, emerald fills, 6-point corners), a name: keep "Emerald" as written
         items.push(Radio("Emerald", Cmd::Theme("emerald"), true, on("emerald")));
+        // i18n: View → Theme: a style theme's name (a flat slate dark look: near-black canvas, electric blue, amber paused, green complete)
+        items.push(Radio("Mister", Cmd::Theme("mister"), true, on("mister")));
         let wal = crate::themefile::PYWAL;
         for e in self.theme_list.iter().filter(|e| e.path.is_some()) {
             if !files {
@@ -8960,6 +8974,20 @@ impl App {
                 ],
                 None,
             ),
+            Popup::AddDrop => (
+                vec![
+                    MenuEntry::Item("&Add new download...", Cmd::AddUrl, true, false),
+                    MenuEntry::Item("Open &torrent file...", Cmd::OpenTorrentFile, true, false),
+                    MenuEntry::Item("Add &magnet link...", Cmd::AddMagnet, true, false),
+                    MenuEntry::Sep,
+                    MenuEntry::Item("Add &batch download...", Cmd::Batch, true, false),
+                    MenuEntry::Item("Add batch download from &clipboard", Cmd::BatchClipboard, true, false),
+                    MenuEntry::Item("Download &video from a page...", Cmd::VideoPage, true, false),
+                    MenuEntry::Item("&Link grabber...", Cmd::LinkGrabber, true, false),
+                    MenuEntry::Item("&RSS feeds...", Cmd::RssFeeds(false), true, false),
+                ],
+                None,
+            ),
             Popup::Node(node) => (self.node_entries(node), None),
             Popup::DropTarget => (
                 vec![
@@ -9252,88 +9280,122 @@ impl App {
     /// The Categories tree: each row, the view it selects (None: just toggles) and its branch.
     fn tree_rows(&self) -> Vec<(TreeRow<'static>, Option<View>, Branch)> {
         let cur = self.view;
-        let row = |level, label: &'static str, expander, icon, badge, view: Option<View>| TreeRow {
-            level,
-            label: label.into(),
-            expander,
-            selected: view == Some(cur),
-            icon,
-            badge,
-            count: None,
-        };
         let mut rows = Vec::new();
-        // Silk icons in IDM's roles: folder, folder + green arrow, folder + tick, page stacks.
-        let mut branch =
-            |label, open: bool, icon, badge, view: View, b: Branch, child: fn(Category) -> View| {
-                rows.push((
-                    row(0, label, Some(open), icon, badge, Some(view)),
-                    Some(view),
-                    b,
-                ));
-                if open {
-                    for c in Category::named() {
-                        let v = child(c);
-                        rows.push((
-                            TreeRow {
-                                level: 1,
-                                label: c.label(),
-                                expander: None,
-                                selected: v == cur,
-                                icon: category_icon(c),
-                                badge: None,
-                                count: None,
-                            },
-                            Some(v),
-                            Branch::Leaf,
-                        ));
-                    }
-                }
-            };
-        branch(
-            "All Downloads",
-            self.all_open,
-            IconKey::Themed("cat-all", "folder"),
-            None,
-            View::All,
-            Branch::All,
-            View::Cat,
-        );
-        branch(
-            // i18n: adjective: the downloads that are not complete yet
-            "Unfinished",
-            self.unfinished_open,
-            IconKey::Themed("cat-unfinished", "folder_go"),
-            None,
-            View::Unfinished(None),
-            Branch::Unfinished,
-            |c| View::Unfinished(Some(c)),
-        );
-        branch(
-            // i18n: adjective: the downloads that are complete
-            "Finished",
-            self.finished_open,
-            IconKey::Themed("cat-finished", "folder"),
-            Some("tick"),
-            View::Finished(None),
-            Branch::Finished,
-            |c| View::Finished(Some(c)),
-        );
-        let stack = IconKey::Silk("page_white_stack");
+
+        // 1. All
+        let all_count = self.items.len();
         rows.push((
-            row(
-                0,
-                // i18n: plural noun: the download queues
-                "Queues",
-                Some(self.queues_open),
-                IconKey::Themed("cat-queues", "folder"),
-                Some("page_white_stack"),
-                None,
-            ),
+            TreeRow {
+                level: 0,
+                label: "All".into(),
+                expander: None,
+                selected: cur == View::All,
+                icon: IconKey::Themed("cat-all", "folder"),
+                badge: None,
+                count: Some(all_count),
+            },
+            Some(View::All),
+            Branch::All,
+        ));
+
+        // 2. Active
+        let active_count = self.items.iter().filter(|i| i.status != Status::Complete).count();
+        rows.push((
+            TreeRow {
+                level: 0,
+                label: "Active".into(),
+                expander: None,
+                selected: cur == View::Unfinished(None),
+                icon: IconKey::Themed("cat-unfinished", "folder_go"),
+                badge: None,
+                count: Some(active_count),
+            },
+            Some(View::Unfinished(None)),
+            Branch::Unfinished,
+        ));
+
+        // 3. Completed
+        let completed_count = self.items.iter().filter(|i| i.status == Status::Complete).count();
+        rows.push((
+            TreeRow {
+                level: 0,
+                label: "Completed".into(),
+                expander: None,
+                selected: cur == View::Finished(None),
+                icon: IconKey::Themed("cat-finished", "folder"),
+                badge: Some("tick"),
+                count: Some(completed_count),
+            },
+            Some(View::Finished(None)),
+            Branch::Finished,
+        ));
+
+        // 4. Categories (collapsible)
+        rows.push((
+            TreeRow {
+                level: 0,
+                label: "Categories".into(),
+                expander: Some(self.categories_open),
+                selected: false,
+                icon: IconKey::Themed("cat-categories", "folder"),
+                badge: None,
+                count: Some(self.items.len()),
+            },
+            None,
+            Branch::Categories,
+        ));
+        if self.categories_open {
+            for c in Category::named() {
+                let v = View::Cat(c);
+                let count = self.items.iter().filter(|i| i.category == c).count();
+                rows.push((
+                    TreeRow {
+                        level: 1,
+                        label: c.label(),
+                        expander: None,
+                        selected: v == cur,
+                        icon: category_icon(c),
+                        badge: None,
+                        count: Some(count),
+                    },
+                    Some(v),
+                    Branch::Leaf,
+                ));
+            }
+        }
+
+        // 5. Torrents
+        let torrents_count = self.items.iter().filter(|i| i.torrent.is_some()).count();
+        rows.push((
+            TreeRow {
+                level: 0,
+                label: "Torrents".into(),
+                expander: None,
+                selected: cur == View::Torrents,
+                icon: IconKey::Themed("cat-torrents", "folder"),
+                badge: None,
+                count: Some(torrents_count),
+            },
+            Some(View::Torrents),
+            Branch::Torrents,
+        ));
+
+        // 6. Queues (collapsible)
+        rows.push((
+            TreeRow {
+                level: 0,
+                label: "Queues".into(),
+                expander: Some(self.queues_open),
+                selected: false,
+                icon: IconKey::Themed("cat-queues", "folder"),
+                badge: Some("page_white_stack"),
+                count: Some(self.queues.len()),
+            },
             None,
             Branch::Queues,
         ));
         if self.queues_open {
-            // Every queue, the user's too (IDM lists them all here).
+            let stack = IconKey::Silk("page_white_stack");
             for (q, queue) in self.queues.iter().enumerate() {
                 let view = Some(View::Queue(q));
                 rows.push((
@@ -9344,23 +9406,14 @@ impl App {
                         selected: view == Some(cur),
                         icon: stack.clone(),
                         badge: queue.sync.then_some("tick"),
-                        count: None,
+                        count: Some(queue.items.len()),
                     },
                     view,
                     Branch::Leaf,
                 ));
             }
         }
-        // Each top node's downloads, as its list would show them (before column filters):
-        // the pane is narrow, its children's names fill it already.
-        for (row, view, _) in &mut rows {
-            if row.level == 0
-                && let Some(v) = view
-            {
-                let n = self.items.iter().filter(|i| self.in_view(*v, i)).count();
-                row.count = (n > 0).then_some(n);
-            }
-        }
+
         rows
     }
 
@@ -9467,8 +9520,9 @@ impl App {
             Branch::All => self.all_open = !self.all_open,
             Branch::Unfinished => self.unfinished_open = !self.unfinished_open,
             Branch::Finished => self.finished_open = !self.finished_open,
+            Branch::Categories => self.categories_open = !self.categories_open,
             Branch::Queues => self.queues_open = !self.queues_open,
-            Branch::Leaf => {}
+            Branch::Torrents | Branch::Leaf => {}
         }
     }
 
@@ -9634,46 +9688,20 @@ impl App {
             }
         }
 
-        // Toolbar — full labels (IDM truncates "Delete Co...", "Start Qu...": user decision).
+        // Top toolbar: Add (only primary button), Resume, Pause, Delete on the left;
+        // Scheduler, Speed limit, Settings on the right.
         let picked = self.chosen(None);
         let running = picked.iter().any(|i| i.live.is_some());
         let resumable = picked.iter().any(|i| i.can_start());
         let deletable = picked.iter().any(|i| i.live.is_none());
-        let can_stop_all = self.can_stop_all();
-        let any_complete = self.items.iter().any(|i| i.status == Status::Complete);
         let buttons = [
-            (Icon::AddUrl, "Add URL", true, Cmd::AddUrl),
-            (Icon::AddTorrent, "Add Torrent", true, Cmd::OpenTorrentFile),
-            // i18n: verb: continue the selected downloads
+            (Icon::AddUrl, "Add", true, Cmd::AddUrl),
             (Icon::Resume, "Resume", resumable, Cmd::Resume),
-            // i18n: verb: stop the selected downloads
-            (Icon::Stop, "Stop", running, Cmd::Stop),
-            (Icon::StopAll, "Stop All", can_stop_all, Cmd::StopAll),
-            // i18n: verb: delete the selected downloads
+            (Icon::Stop, "Pause", running, Cmd::Stop),
             (Icon::Delete, "Delete", deletable, Cmd::Remove),
-            (
-                Icon::DeleteCompleted,
-                "Delete Completed",
-                any_complete,
-                Cmd::DeleteCompleted,
-            ),
-            // i18n: plural noun: opens the Options window (settings)
-            (Icon::Options, "Options", true, Cmd::Options),
-            // i18n: noun: the tool that starts and stops queues on time
             (Icon::Scheduler, "Scheduler", true, Cmd::Scheduler),
-            (
-                Icon::StartQueue,
-                "Start Queue",
-                // The button acts on the main queue (the others: its arrow, the menus).
-                self.queues.first().is_some_and(|q| !q.running),
-                Cmd::StartQueue(0),
-            ),
-            (
-                Icon::StopQueue,
-                "Stop Queue",
-                self.queues.first().is_some_and(|q| q.running),
-                Cmd::StopQueue(0),
-            ),
+            (Icon::SpeedLimit, "Speed limit", true, Cmd::LimiterSettings),
+            (Icon::Options, "Settings", true, Cmd::Options),
         ];
         let tb: Vec<(Icon, &str, bool)> = buttons.iter().map(|(i, l, e, _)| (*i, *l, *e)).collect();
         let tb_keys = (self.toolbar_keys && free).then_some(self.toolbar_at);
@@ -9681,8 +9709,8 @@ impl App {
             Some(ToolbarEvent::Click(k)) => chosen = Some((buttons[k].3, None)),
             Some(ToolbarEvent::Drop(k, at)) => {
                 let kind = match buttons[k].0 {
-                    Icon::AddTorrent => Popup::TorrentDrop,
-                    icon => Popup::QueueDrop(matches!(icon, Icon::StartQueue)),
+                    Icon::AddUrl => Popup::AddDrop,
+                    _ => Popup::QueueDrop(false),
                 };
                 self.open_popup_asked(kind, at, &ctx);
             }
@@ -14309,6 +14337,7 @@ mod access_key_tests {
             Some(View::All),
             Some(View::Unfinished(None)),
             Some(View::Finished(None)),
+            Some(View::Torrents),
             Some(View::Queue(0)),
             Some(View::Queue(1)),
         ];
